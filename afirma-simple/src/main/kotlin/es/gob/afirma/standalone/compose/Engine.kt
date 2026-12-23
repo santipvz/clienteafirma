@@ -147,7 +147,9 @@ object Engine {
     }
 
     fun defaultSignatureText(): String =
-        PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2TEXT).orEmpty()
+        PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2TEXT)
+            ?.takeIf { it.isNotBlank() }
+            ?: "Firmado por \$\$SUBJECTCN\$\$\nFecha: \$\$SIGNDATE=dd/MM/yyyy HH:mm\$\$"
 
     fun defaultFontSize(): Int =
         PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2FONTSIZE)?.toIntOrNull() ?: 12

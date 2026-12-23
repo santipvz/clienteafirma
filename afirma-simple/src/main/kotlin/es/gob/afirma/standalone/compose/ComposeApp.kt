@@ -44,13 +44,13 @@ fun launch(preloadedKeyStore: AOKeyStoreManager?, initialFile: File?) {
     AOUIFactory.setUIManager(ComposeUIManager())
 
     application {
-        val windowState = rememberWindowState(size = DpSize(1120.dp, 760.dp), position = WindowPosition.PlatformDefault)
+        val windowState = rememberWindowState(size = DpSize(1240.dp, 820.dp), position = WindowPosition.PlatformDefault)
         Window(
             onCloseRequest = { exitApplication(); exitProcess(0) },
             state = windowState,
-            title = "Autofirma",
+            title = "AutoFirma Personal",
         ) {
-            window.minimumSize = Dimension(940, 640)
+            window.minimumSize = Dimension(1040, 680)
             val scope = rememberCoroutineScope()
             // -Dafirma.ui.open=<file> opens a document at startup (any program argument would
             // switch AutoFirma to its command line mode instead)
@@ -80,7 +80,7 @@ fun launch(preloadedKeyStore: AOKeyStoreManager?, initialFile: File?) {
                 "dark" -> true
                 else -> LookAndFeelManager.GNOME_DARK_MODE
             }
-            GrafitoTheme(dark = dark) {
+            TintaTheme(dark = dark) {
                 AppRoot(
                     state,
                     pickFile = {

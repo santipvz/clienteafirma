@@ -25,6 +25,17 @@ class AppState(private val scope: CoroutineScope) {
     var doc by mutableStateOf<LoadedDocument?>(null)
     var edits by mutableStateOf<List<PdfTextEdit>>(emptyList())
     private var nextEditId = 1L
+
+    // Undo / redo snapshots of the PDF text boxes
+    private var undoStack by mutableStateOf<List<List<PdfTextEdit>>>(emptyList())
+    private var redoStack by mutableStateOf<List<List<PdfTextEdit>>>(emptyList())
+    private var lastUndoKey: String? = null
+    private var lastUndoAt = 0L
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    var recentFiles by mutableStateOf(loadRecent())
+
     var visibleEnabled by mutableStateOf(PreferencesManager.getBoolean(PreferencesManager.PREFERENCE_PADES_VISIBLE))
     var certificationLevel by mutableStateOf(0)
     var visible by mutableStateOf<VisibleSignature?>(null)
@@ -53,9 +64,13 @@ class AppState(private val scope: CoroutineScope) {
                 doc = d
                 edits = d.embeddedEdits.orEmpty()
                 nextEditId = (edits.maxOfOrNull { it.id } ?: 0L) + 1L
+                undoStack = emptyList()
+                redoStack = emptyList()
+                lastUndoKey = null
                 visible = null
                 result = null
                 output = Engine.defaultOutput(d)
+                rememberRecent(file)
                 step = Step.Document
             } catch (e: Exception) {
                 LOGGER.log(Level.WARNING, "No se pudo cargar el fichero", e)
@@ -75,13 +90,51 @@ class AppState(private val scope: CoroutineScope) {
         if (doc?.isPdf == true) step = Step.Editor
     }
 
+    /* ---------- PDF text edits ---------- */
+
+    fun recordEdit(coalesceKey: String? = null) {
+        val now = System.currentTimeMillis()
+        if (coalesceKey != null && coalesceKey == lastUndoKey && now - lastUndoAt < 900L) {
+            lastUndoAt = now
+            return
+        }
+        undoStack = (undoStack + listOf(edits)).takeLast(60)
+        redoStack = emptyList()
+        lastUndoKey = coalesceKey
+        lastUndoAt = now
+    }
+
+    /** Call once at the start of a drag/resize so the whole gesture is one undo step. */
+    fun beginEditGesture() {
+        lastUndoKey = null
+        recordEdit()
+    }
+
+    fun undoEdit() {
+        val prev = undoStack.lastOrNull() ?: return
+        redoStack = redoStack + listOf(edits)
+        undoStack = undoStack.dropLast(1)
+        edits = prev
+        lastUndoKey = null
+    }
+
+    fun redoEdit() {
+        val next = redoStack.lastOrNull() ?: return
+        undoStack = undoStack + listOf(edits)
+        redoStack = redoStack.dropLast(1)
+        edits = next
+        lastUndoKey = null
+    }
+
     fun addEdit(page: Int, x: Float, y: Float, width: Float): Long {
+        recordEdit()
         val id = nextEditId++
         edits = edits + PdfTextEdit(id, page, x, y, width, "", 12, "black", PdfEditor.FONT_HELVETICA)
         return id
     }
 
-    fun updateEdit(edit: PdfTextEdit) {
+    fun updateEdit(edit: PdfTextEdit, coalesceKey: String? = null) {
+        recordEdit(coalesceKey)
         edits = edits.map { if (it.id == edit.id) edit else it }
     }
 
@@ -97,12 +150,29 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    fun resizeEdit(id: Long, newWidth: Float) {
+        edits = edits.map { e ->
+            if (e.id == id) e.copy(width = newWidth.coerceIn(0.1f, 0.95f)) else e
+        }
+    }
+
     fun removeEdit(id: Long) {
+        recordEdit()
         edits = edits.filterNot { it.id == id }
     }
 
     fun clearEdits() {
+        if (edits.isNotEmpty()) recordEdit()
         edits = emptyList()
+    }
+
+    fun duplicateEdit(id: Long): Long? {
+        val src = edits.firstOrNull { it.id == id } ?: return null
+        recordEdit()
+        val copyId = nextEditId++
+        val copy = src.copy(id = copyId, y = (src.y + 0.04f).coerceAtMost(0.94f))
+        edits = edits + copy
+        return copyId
     }
 
     /**
@@ -118,11 +188,41 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /* ---------- Visible signature ---------- */
+
+    fun lastVisibleLayout(): Pair<Int, FloatArray>? {
+        val rect = PreferencesManager.get(KEY_VISIBLE_RECT)?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }
+        val page = PreferencesManager.get(KEY_VISIBLE_PAGE)?.toIntOrNull()
+        if (rect == null || rect.size != 4 || page == null) return null
+        return page to rect.toFloatArray()
+    }
+
+    fun rememberVisibleLayout(page: Int, rect: FloatArray) {
+        runCatching {
+            PreferencesManager.put(KEY_VISIBLE_PAGE, page.toString())
+            PreferencesManager.put(KEY_VISIBLE_RECT, rect.joinToString(",") { it.toString() })
+            PreferencesManager.flush()
+        }
+    }
+
     fun confirmPlacement(v: VisibleSignature) {
         visible = v
+        runCatching {
+            PreferencesManager.put(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2TEXT, v.text)
+            PreferencesManager.put(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2FONTSIZE, v.fontSize.toString())
+            PreferencesManager.put(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2FONTCOLOR, v.fontColor)
+            if (v.rubricPath != null) {
+                PreferencesManager.put(PreferencesManager.PREFERENCE_PDF_SIGN_IMAGE, v.rubricPath)
+            } else {
+                PreferencesManager.remove(PreferencesManager.PREFERENCE_PDF_SIGN_IMAGE)
+            }
+            PreferencesManager.flush()
+        }
         step = Step.Certificate
         loadCerts()
     }
+
+    /* ---------- Certificates ---------- */
 
     fun loadCerts(force: Boolean = false) {
         if (certs != null && !force) return
@@ -132,8 +232,10 @@ class AppState(private val scope: CoroutineScope) {
             try {
                 val list = withContext(Dispatchers.IO) { Engine.certificates(force) }
                 certs = list
+                val lastAlias = PreferencesManager.get(KEY_LAST_CERT)
                 if (selectedCert == null || list.none { it.bean.alias == selectedCert?.bean?.alias }) {
-                    selectedCert = list.firstOrNull { !it.expired && it.canSign }
+                    selectedCert = list.firstOrNull { it.bean.alias == lastAlias && !it.expired && it.canSign }
+                        ?: list.firstOrNull { !it.expired && it.canSign }
                 }
             } catch (e: AOCancelledOperationException) {
                 certsError = "Se canceló el acceso al almacén de certificados."
@@ -141,6 +243,15 @@ class AppState(private val scope: CoroutineScope) {
                 LOGGER.log(Level.WARNING, "No se pudo cargar el almacen", e)
                 certsError = e.message ?: e.toString()
             }
+        }
+    }
+
+    fun selectCert(c: CertOption) {
+        if (c.expired) return
+        selectedCert = c
+        runCatching {
+            PreferencesManager.put(KEY_LAST_CERT, c.bean.alias)
+            PreferencesManager.flush()
         }
     }
 
@@ -185,13 +296,38 @@ class AppState(private val scope: CoroutineScope) {
         doc = null
         edits = emptyList()
         nextEditId = 1L
+        undoStack = emptyList()
+        redoStack = emptyList()
+        lastUndoKey = null
         visible = null
         result = null
         error = null
         step = Step.Home
     }
 
+    private fun loadRecent(): List<File> = runCatching {
+        PreferencesManager.get(KEY_RECENT)
+            ?.split('\n')
+            ?.map { File(it.trim()) }
+            ?.filter { it.isFile }
+            ?.take(6)
+            ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    private fun rememberRecent(file: File) {
+        val updated = (listOf(file) + recentFiles.filter { it.absolutePath != file.absolutePath }).take(6)
+        recentFiles = updated
+        runCatching {
+            PreferencesManager.put(KEY_RECENT, updated.joinToString("\n") { it.absolutePath })
+            PreferencesManager.flush()
+        }
+    }
+
     companion object {
         private val LOGGER: Logger = Logger.getLogger("es.gob.afirma")
+        private const val KEY_RECENT = "composeRecentFiles"
+        private const val KEY_LAST_CERT = "composeLastCertAlias"
+        private const val KEY_VISIBLE_RECT = "composeVisibleRect"
+        private const val KEY_VISIBLE_PAGE = "composeVisiblePage"
     }
 }

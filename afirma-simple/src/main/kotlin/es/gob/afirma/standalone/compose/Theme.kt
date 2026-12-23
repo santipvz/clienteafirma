@@ -15,10 +15,10 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.sp
 
 /**
- * Grafito palette: monochrome, the identity comes from typography and spacing.
- * The only non-grey colours are the semantic ones (success, warning, error), kept muted.
+ * Tinta palette: deep petrol blue with warm amber highlights, a personal take on a
+ * document-signing studio. Light and dark variants share the same semantic roles.
  */
-data class Grafito(
+data class Tinta(
     val canvas: Color,
     val surface: Color,
     val surfaceAlt: Color,
@@ -29,56 +29,77 @@ data class Grafito(
     val inkFaint: Color,
     val primary: Color,
     val onPrimary: Color,
+    val accent: Color,
+    val onAccent: Color,
     val success: Color,
     val successBg: Color,
     val warning: Color,
     val warningBg: Color,
     val error: Color,
     val errorBg: Color,
+    val sidebarTop: Color,
+    val sidebarBottom: Color,
+    val sidebarInk: Color,
+    val sidebarMuted: Color,
+    val sidebarActive: Color,
     val dark: Boolean,
 )
 
-val LightGrafito = Grafito(
-    canvas = Color(0xFFF4F4F2),
+val LightTinta = Tinta(
+    canvas = Color(0xFFF3F6FB),
     surface = Color(0xFFFFFFFF),
-    surfaceAlt = Color(0xFFEDEDEA),
-    line = Color(0xFFE2E2DE),
-    lineStrong = Color(0xFFC9C9C4),
-    ink = Color(0xFF1C1C1B),
-    inkMuted = Color(0xFF5C5C58),
-    inkFaint = Color(0xFF8E8E89),
-    primary = Color(0xFF1C1C1B),
+    surfaceAlt = Color(0xFFE8EEF7),
+    line = Color(0xFFD9E2F0),
+    lineStrong = Color(0xFFB8C6DB),
+    ink = Color(0xFF132238),
+    inkMuted = Color(0xFF53647C),
+    inkFaint = Color(0xFF8797AD),
+    primary = Color(0xFF0E666B),
     onPrimary = Color(0xFFFFFFFF),
-    success = Color(0xFF2E6B45),
-    successBg = Color(0xFFE6F0E9),
-    warning = Color(0xFF8A5A12),
-    warningBg = Color(0xFFF6EEDF),
-    error = Color(0xFFA23B32),
-    errorBg = Color(0xFFF6E5E3),
+    accent = Color(0xFFE08A2E),
+    onAccent = Color(0xFFFFFFFF),
+    success = Color(0xFF1E7A4B),
+    successBg = Color(0xFFE0F2E8),
+    warning = Color(0xFF96610F),
+    warningBg = Color(0xFFFBF0DC),
+    error = Color(0xFFB03A3A),
+    errorBg = Color(0xFFFBE6E6),
+    sidebarTop = Color(0xFF0A3A43),
+    sidebarBottom = Color(0xFF102B39),
+    sidebarInk = Color(0xFFF1FAFA),
+    sidebarMuted = Color(0xFFA5C4C9),
+    sidebarActive = Color(0xFF1A5661),
     dark = false,
 )
 
-val DarkGrafito = Grafito(
-    canvas = Color(0xFF161616),
-    surface = Color(0xFF202020),
-    surfaceAlt = Color(0xFF2A2A2A),
-    line = Color(0xFF2F2F2F),
-    lineStrong = Color(0xFF444444),
-    ink = Color(0xFFEDEDEB),
-    inkMuted = Color(0xFFA6A6A2),
-    inkFaint = Color(0xFF75756F),
-    primary = Color(0xFFEDEDEB),
-    onPrimary = Color(0xFF161616),
-    success = Color(0xFF7FC096),
-    successBg = Color(0xFF1C2B21),
-    warning = Color(0xFFE0B36A),
-    warningBg = Color(0xFF2E2618),
-    error = Color(0xFFE5877E),
-    errorBg = Color(0xFF331F1D),
+val DarkTinta = Tinta(
+    canvas = Color(0xFF0B1420),
+    surface = Color(0xFF132033),
+    surfaceAlt = Color(0xFF1B2B42),
+    line = Color(0xFF243651),
+    lineStrong = Color(0xFF365073),
+    ink = Color(0xFFEAF1FB),
+    inkMuted = Color(0xFFA6B8CF),
+    inkFaint = Color(0xFF7388A3),
+    primary = Color(0xFF5DCBC4),
+    onPrimary = Color(0xFF062225),
+    accent = Color(0xFFF2A65A),
+    onAccent = Color(0xFF2A1803),
+    success = Color(0xFF7AD6A4),
+    successBg = Color(0xFF123024),
+    warning = Color(0xFFF0C074),
+    warningBg = Color(0xFF322614),
+    error = Color(0xFFF08A85),
+    errorBg = Color(0xFF361C1E),
+    sidebarTop = Color(0xFF071E27),
+    sidebarBottom = Color(0xFF0C1724),
+    sidebarInk = Color(0xFFEDF7F7),
+    sidebarMuted = Color(0xFF86A5AD),
+    sidebarActive = Color(0xFF14414C),
     dark = true,
 )
 
-val LocalGrafito = staticCompositionLocalOf { LightGrafito }
+val LocalTinta = staticCompositionLocalOf { LightTinta }
 
 private fun interFont(file: String, weight: FontWeight) =
     Font("com/formdev/flatlaf/fonts/inter/$file", weight)
@@ -90,18 +111,18 @@ val Inter = FontFamily(
     interFont("Inter-Light.otf", FontWeight.Light),
 )
 
-private fun scheme(g: Grafito): ColorScheme {
-    val base = if (g.dark) darkColorScheme() else lightColorScheme()
+private fun scheme(t: Tinta): ColorScheme {
+    val base = if (t.dark) darkColorScheme() else lightColorScheme()
     return base.copy(
-        primary = g.primary, onPrimary = g.onPrimary,
-        background = g.canvas, onBackground = g.ink,
-        surface = g.surface, onSurface = g.ink,
-        surfaceVariant = g.surfaceAlt, onSurfaceVariant = g.inkMuted,
-        outline = g.lineStrong, outlineVariant = g.line,
-        error = g.error, onError = g.onPrimary,
-        secondary = g.inkMuted, onSecondary = g.onPrimary,
-        surfaceContainerHigh = g.surface, surfaceContainerHighest = g.surfaceAlt,
-        surfaceContainer = g.surface, surfaceContainerLow = g.surface,
+        primary = t.primary, onPrimary = t.onPrimary,
+        secondary = t.accent, onSecondary = t.onAccent,
+        background = t.canvas, onBackground = t.ink,
+        surface = t.surface, onSurface = t.ink,
+        surfaceVariant = t.surfaceAlt, onSurfaceVariant = t.inkMuted,
+        outline = t.lineStrong, outlineVariant = t.line,
+        error = t.error, onError = t.onPrimary,
+        surfaceContainerHigh = t.surface, surfaceContainerHighest = t.surfaceAlt,
+        surfaceContainer = t.surface, surfaceContainerLow = t.surface,
     )
 }
 
@@ -109,25 +130,25 @@ private fun typography(): Typography {
     fun s(size: Int, weight: FontWeight, line: Int, track: Double = 0.0) =
         TextStyle(fontFamily = Inter, fontSize = size.sp, fontWeight = weight, lineHeight = line.sp, letterSpacing = track.sp)
     return Typography(
-        displaySmall = s(34, FontWeight.Bold, 40, -0.6),
-        headlineMedium = s(26, FontWeight.Bold, 32, -0.4),
-        headlineSmall = s(21, FontWeight.SemiBold, 28, -0.2),
-        titleLarge = s(18, FontWeight.SemiBold, 24),
+        displaySmall = s(38, FontWeight.Bold, 42, -0.9),
+        headlineMedium = s(27, FontWeight.Bold, 33, -0.4),
+        headlineSmall = s(22, FontWeight.SemiBold, 29, -0.2),
+        titleLarge = s(19, FontWeight.SemiBold, 25),
         titleMedium = s(15, FontWeight.SemiBold, 22),
         titleSmall = s(13, FontWeight.SemiBold, 18),
-        bodyLarge = s(15, FontWeight.Normal, 23),
+        bodyLarge = s(15, FontWeight.Normal, 24),
         bodyMedium = s(14, FontWeight.Normal, 21),
         bodySmall = s(12, FontWeight.Normal, 17),
         labelLarge = s(14, FontWeight.SemiBold, 20),
-        labelMedium = s(12, FontWeight.SemiBold, 16, 0.2),
-        labelSmall = s(11, FontWeight.SemiBold, 14, 0.6),
+        labelMedium = s(12, FontWeight.SemiBold, 16, 0.25),
+        labelSmall = s(11, FontWeight.SemiBold, 14, 0.8),
     )
 }
 
 @Composable
-fun GrafitoTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val g = if (dark) DarkGrafito else LightGrafito
-    androidx.compose.runtime.CompositionLocalProvider(LocalGrafito provides g) {
-        MaterialTheme(colorScheme = scheme(g), typography = typography(), content = content)
+fun TintaTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val t = if (dark) DarkTinta else LightTinta
+    androidx.compose.runtime.CompositionLocalProvider(LocalTinta provides t) {
+        MaterialTheme(colorScheme = scheme(t), typography = typography(), content = content)
     }
 }

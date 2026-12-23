@@ -1,6 +1,7 @@
 package es.gob.afirma.standalone.compose
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -46,11 +47,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-val g: Grafito @Composable get() = LocalGrafito.current
+val g: Tinta @Composable get() = LocalTinta.current
 
 /* ---------- Icons: drawn strokes, 24-unit grid, so they follow the theme ink ---------- */
 
-enum class Icon { Upload, Doc, Check, Chevron, Back, Pen, Key, Shield, Folder, External, Alert, Close, Refresh, Plus, Minus, Text }
+enum class Icon { Upload, Doc, Check, Chevron, Back, Pen, Key, Shield, Folder, External, Alert, Close, Refresh, Plus, Minus, Text, Undo, Redo, Copy }
 
 @Composable
 fun Ico(icon: Icon, color: Color = g.ink, size: Dp = 20.dp, stroke: Float = 1.7f) {
@@ -85,6 +86,9 @@ private fun DrawScope.drawIcon(icon: Icon, color: Color, strokeW: Float) {
         Icon.Plus -> { line(12f to 5f, 12f to 19f); line(5f to 12f, 19f to 12f) }
         Icon.Minus -> line(5f to 12f, 19f to 12f)
         Icon.Text -> { line(5f to 5f, 19f to 5f); line(12f to 5f, 12f to 19f); line(9f to 19f, 15f to 19f) }
+        Icon.Undo -> { drawArc(color, 190f, 150f, false, Offset(7f * u, 8f * u), Size(12f * u, 11f * u), style = st); line(7f to 13f, 4f to 9f, 8f to 7f) }
+        Icon.Redo -> { drawArc(color, -160f, -150f, false, Offset(5f * u, 8f * u), Size(12f * u, 11f * u), style = st); line(17f to 13f, 20f to 9f, 16f to 7f) }
+        Icon.Copy -> { line(9f to 9f, 20f to 9f, 20f to 20f, 9f to 20f, close = true); line(9f to 15f, 4f to 15f, 4f to 4f, 15f to 4f, 15f to 9f) }
     }
 }
 
@@ -107,24 +111,27 @@ fun Btn(
     val hovered by src.collectIsHoveredAsState()
     val bg = when (kind) {
         BtnKind.Primary -> if (hovered) g.primary.copy(alpha = 0.86f) else g.primary
-        BtnKind.Secondary -> if (hovered) g.surfaceAlt else g.surface
+        BtnKind.Secondary -> if (hovered) g.primary.copy(alpha = 0.10f) else g.surfaceAlt
         BtnKind.Ghost -> if (hovered) g.surfaceAlt else Color.Transparent
     }
-    val fg = if (kind == BtnKind.Primary) g.onPrimary else g.ink
+    val fg = when (kind) {
+        BtnKind.Primary -> g.onPrimary
+        else -> g.ink
+    }
     val animBg by animateColorAsState(bg)
     Row(
         modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (enabled) animBg else g.surfaceAlt)
-            .then(if (kind == BtnKind.Secondary) Modifier.border(1.dp, g.lineStrong, RoundedCornerShape(10.dp)) else Modifier)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (enabled) animBg else g.surfaceAlt.copy(alpha = 0.7f))
+            .then(if (kind == BtnKind.Secondary) Modifier.border(1.dp, g.lineStrong.copy(alpha = 0.65f), RoundedCornerShape(12.dp)) else Modifier)
             .hoverable(src, enabled)
             .clickable(src, null, enabled = enabled, onClick = onClick)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .padding(
                 when {
                     text.isEmpty() -> PaddingValues(10.dp)
-                    large -> PaddingValues(horizontal = 26.dp, vertical = 14.dp)
-                    else -> PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                    large -> PaddingValues(horizontal = 24.dp, vertical = 13.dp)
+                    else -> PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                 }
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -140,21 +147,21 @@ fun Btn(
 /* ---------- Surfaces ---------- */
 
 @Composable
-fun Card(modifier: Modifier = Modifier, padding: Dp = 24.dp, selected: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+fun Card(modifier: Modifier = Modifier, padding: Dp = 22.dp, selected: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val hovered by src.collectIsHoveredAsState()
     val border by animateColorAsState(
         when {
-            selected -> g.ink
-            hovered && onClick != null -> g.lineStrong
+            selected -> g.primary
+            hovered && onClick != null -> g.primary.copy(alpha = 0.55f)
             else -> g.line
         }
     )
     Box(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(g.surface)
-            .border(BorderStroke(if (selected) 2.dp else 1.dp, border), RoundedCornerShape(16.dp))
+            .border(BorderStroke(if (selected) 2.dp else 1.dp, border), RoundedCornerShape(18.dp))
             .then(
                 if (onClick != null) Modifier.hoverable(src).clickable(src, null, onClick = onClick).pointerHoverIcon(PointerIcon.Hand)
                 else Modifier
@@ -177,7 +184,7 @@ fun Badge(text: String, fg: Color, bg: Color, icon: Icon? = null) {
 
 @Composable
 fun Eyebrow(text: String) =
-    Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = g.inkFaint)
+    Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = g.primary)
 
 @Composable
 fun KeyValue(key: String, value: String, modifier: Modifier = Modifier) {
@@ -190,12 +197,12 @@ fun KeyValue(key: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val track by animateColorAsState(if (checked) g.primary else g.lineStrong)
-    val x by androidx.compose.animation.core.animateDpAsState(if (checked) 18.dp else 2.dp)
+    val x by animateDpAsState(if (checked) 18.dp else 2.dp)
     Box(
         Modifier.size(40.dp, 24.dp).clip(RoundedCornerShape(12.dp)).background(if (enabled) track else g.line)
             .clickable(enabled = enabled) { onChange(!checked) }.pointerHoverIcon(PointerIcon.Hand)
     ) {
-        Box(Modifier.padding(start = x, top = 2.dp).size(20.dp).clip(CircleShape).background(if (checked) g.onPrimary else g.surface))
+        Box(Modifier.padding(start = x, top = 2.dp).size(20.dp).clip(CircleShape).background(g.surface))
     }
 }
 
@@ -211,21 +218,21 @@ fun OptionRow(title: String, description: String, checked: Boolean, onChange: (B
     }
 }
 
-/** Segmented control (monochrome). */
+/** Segmented control with the active option filled in the primary colour. */
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(10.dp)).background(g.surfaceAlt).padding(3.dp),
+        Modifier.clip(RoundedCornerShape(12.dp)).background(g.surfaceAlt).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         options.forEach { (v, label) ->
             val sel = v == selected
             Box(
-                Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) g.surface else Color.Transparent)
+                Modifier.clip(RoundedCornerShape(9.dp)).background(if (sel) g.primary else Color.Transparent)
                     .clickable { onSelect(v) }.pointerHoverIcon(PointerIcon.Hand)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = if (sel) g.ink else g.inkMuted)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = if (sel) g.onPrimary else g.inkMuted)
             }
         }
     }
@@ -236,7 +243,7 @@ fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(g.line))
 
 /** Circular spinner drawn as a rotating arc. */
 @Composable
-fun Spinner(size: Dp = 44.dp, color: Color = g.ink) {
+fun Spinner(size: Dp = 44.dp, color: Color = g.primary) {
     val t = androidx.compose.animation.core.rememberInfiniteTransition()
     val angle by t.animateFloat(
         0f, 360f,
@@ -261,7 +268,7 @@ fun DrawScope.dashedRoundRect(color: Color, radius: Float, width: Float, dash: F
 @Composable
 fun Avatar(text: String, size: Dp = 44.dp) {
     val initials = text.split(' ', '-').filter { it.isNotBlank() && it[0].isLetter() }.take(2).joinToString("") { it.take(1).uppercase() }
-    Box(Modifier.size(size).clip(CircleShape).background(g.surfaceAlt), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(CircleShape).background(g.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
         Text(initials, style = MaterialTheme.typography.titleSmall, color = g.ink, textAlign = TextAlign.Center)
     }
 }
