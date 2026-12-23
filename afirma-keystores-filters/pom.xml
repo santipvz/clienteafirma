@@ -28,7 +28,14 @@
 			<artifactId>afirma-core-keystores</artifactId>
 			<version>${clienteafirma.version}</version>
 		</dependency>
-		
+
+		<dependency>
+			<groupId>es.gob.afirma</groupId>
+			<artifactId>afirma-keystores-mozilla</artifactId>
+			<version>${clienteafirma.version}</version>
+			<scope>test</scope>
+		</dependency>
+
 		<dependency>
 			<groupId>com.madgag.spongycastle</groupId>
 			<artifactId>core</artifactId>
