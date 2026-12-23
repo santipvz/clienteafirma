@@ -13,7 +13,7 @@ import java.io.File
 import java.util.logging.Level
 import java.util.logging.Logger
 
-enum class Step { Home, Document, Placement, Certificate, Signing, Done }
+enum class Step { Home, Document, Editor, Placement, Certificate, Signing, Done }
 
 /** Whole UI state. Screens read it; actions run the slow parts off the UI thread. */
 class AppState(private val scope: CoroutineScope) {
@@ -23,6 +23,8 @@ class AppState(private val scope: CoroutineScope) {
     var error by mutableStateOf<Pair<String, String>?>(null)
 
     var doc by mutableStateOf<LoadedDocument?>(null)
+    var edits by mutableStateOf<List<PdfTextEdit>>(emptyList())
+    private var nextEditId = 1L
     var visibleEnabled by mutableStateOf(PreferencesManager.getBoolean(PreferencesManager.PREFERENCE_PADES_VISIBLE))
     var certificationLevel by mutableStateOf(0)
     var visible by mutableStateOf<VisibleSignature?>(null)
@@ -49,6 +51,8 @@ class AppState(private val scope: CoroutineScope) {
             try {
                 val d = withContext(Dispatchers.IO) { Engine.load(file) }
                 doc = d
+                edits = d.embeddedEdits.orEmpty()
+                nextEditId = (edits.maxOfOrNull { it.id } ?: 0L) + 1L
                 visible = null
                 result = null
                 output = Engine.defaultOutput(d)
@@ -65,6 +69,53 @@ class AppState(private val scope: CoroutineScope) {
     fun continueFromDocument() {
         step = if (doc?.isPdf == true && visibleEnabled) Step.Placement else Step.Certificate
         if (step == Step.Certificate) loadCerts()
+    }
+
+    fun openEditor() {
+        if (doc?.isPdf == true) step = Step.Editor
+    }
+
+    fun addEdit(page: Int, x: Float, y: Float, width: Float): Long {
+        val id = nextEditId++
+        edits = edits + PdfTextEdit(id, page, x, y, width, "", 12, "black", PdfEditor.FONT_HELVETICA)
+        return id
+    }
+
+    fun updateEdit(edit: PdfTextEdit) {
+        edits = edits.map { if (it.id == edit.id) edit else it }
+    }
+
+    fun moveEdit(id: Long, dx: Float, dy: Float) {
+        edits = edits.map { e ->
+            if (e.id != id) {
+                e
+            } else {
+                val nx = (e.x + dx).coerceIn(0f, (1f - e.width).coerceAtLeast(0f))
+                val ny = (e.y + dy).coerceIn(0f, 0.98f)
+                e.copy(x = nx, y = ny)
+            }
+        }
+    }
+
+    fun removeEdit(id: Long) {
+        edits = edits.filterNot { it.id == id }
+    }
+
+    fun clearEdits() {
+        edits = emptyList()
+    }
+
+    /**
+     * When an edited copy is saved over the open document, reload it so the recovered edit
+     * metadata (and thumbnail) match the file on disk.
+     */
+    suspend fun refreshAfterInPlaceSave(target: File) {
+        val current = doc ?: return
+        if (current.file.canonicalFile != target.canonicalFile) return
+        runCatching { withContext(Dispatchers.IO) { Engine.load(target) } }.onSuccess { loaded ->
+            doc = loaded
+            nextEditId = maxOf(nextEditId, (loaded.embeddedEdits?.maxOfOrNull { it.id } ?: 0L) + 1L)
+        }
     }
 
     fun confirmPlacement(v: VisibleSignature) {
@@ -105,7 +156,7 @@ class AppState(private val scope: CoroutineScope) {
                 val fresh = withContext(Dispatchers.IO) { Engine.load(d.file) }
                 doc = fresh
                 result = withContext(Dispatchers.IO) {
-                    Engine.sign(fresh, c, if (visibleEnabled && fresh.isPdf) visible else null, certificationLevel, out, DialogHost) {
+                    Engine.sign(fresh, c, if (visibleEnabled && fresh.isPdf) visible else null, certificationLevel, out, edits, DialogHost) {
                         progress = it
                     }
                 }
@@ -122,6 +173,7 @@ class AppState(private val scope: CoroutineScope) {
 
     fun back() {
         step = when (step) {
+            Step.Editor -> Step.Document
             Step.Placement -> Step.Document
             Step.Certificate -> if (doc?.isPdf == true && visibleEnabled) Step.Placement else Step.Document
             Step.Document -> Step.Home
@@ -131,6 +183,8 @@ class AppState(private val scope: CoroutineScope) {
 
     fun reset() {
         doc = null
+        edits = emptyList()
+        nextEditId = 1L
         visible = null
         result = null
         error = null

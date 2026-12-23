@@ -50,7 +50,7 @@ val g: Grafito @Composable get() = LocalGrafito.current
 
 /* ---------- Icons: drawn strokes, 24-unit grid, so they follow the theme ink ---------- */
 
-enum class Icon { Upload, Doc, Check, Chevron, Back, Pen, Key, Shield, Folder, External, Alert, Close, Refresh, Plus, Minus }
+enum class Icon { Upload, Doc, Check, Chevron, Back, Pen, Key, Shield, Folder, External, Alert, Close, Refresh, Plus, Minus, Text }
 
 @Composable
 fun Ico(icon: Icon, color: Color = g.ink, size: Dp = 20.dp, stroke: Float = 1.7f) {
@@ -84,6 +84,7 @@ private fun DrawScope.drawIcon(icon: Icon, color: Color, strokeW: Float) {
         Icon.Refresh -> { drawArc(color, -60f, 300f, false, Offset(5f * u, 5f * u), Size(14f * u, 14f * u), style = st); line(16f to 3.5f, 18.8f to 6f, 15.8f to 8f) }
         Icon.Plus -> { line(12f to 5f, 12f to 19f); line(5f to 12f, 19f to 12f) }
         Icon.Minus -> line(5f to 12f, 19f to 12f)
+        Icon.Text -> { line(5f to 5f, 19f to 5f); line(12f to 5f, 12f to 19f); line(9f to 19f, 15f to 19f) }
     }
 }
 

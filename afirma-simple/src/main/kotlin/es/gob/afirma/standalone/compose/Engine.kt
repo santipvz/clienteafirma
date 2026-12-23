@@ -43,6 +43,8 @@ class LoadedDocument(
     /** Page sizes in PDF points (width, height). */
     val pageSizes: List<Pair<Float, Float>>,
     val thumbnail: BufferedImage?,
+    /** Edit boxes recovered from an edited copy saved by the Compose editor, if any. */
+    val embeddedEdits: List<PdfTextEdit>? = null,
 ) {
     val isPdf get() = ComposeBridge.isPdf(config)
     val alreadySigned get() = config.cryptoOperation == CryptoOperation.COSIGN
@@ -73,6 +75,8 @@ data class VisibleSignature(
     val text: String,
     val fontSize: Int,
     val fontColor: String,
+    /** Optional image of the handwritten signature (rúbrica), drawn below the visible text. */
+    val rubricPath: String? = null,
 )
 
 data class SignResult(
@@ -103,10 +107,12 @@ object Engine {
         var pages = 0
         val sizes = mutableListOf<Pair<Float, Float>>()
         var thumb: BufferedImage? = null
+        var embeddedEdits: List<PdfTextEdit>? = null
         if (ComposeBridge.isPdf(config)) {
             runCatching {
                 PDDocument.load(file).use { doc ->
                     pages = doc.numberOfPages
+                    embeddedEdits = PdfEditor.readEdits(doc)
                     for (p in doc.pages) {
                         val box = p.cropBox
                         sizes += if (p.rotation % 180 == 0) box.width to box.height else box.height to box.width
@@ -115,11 +121,11 @@ object Engine {
                 }
             }.onFailure { LOGGER.warning("No se pudo previsualizar el PDF: $it") }
         }
-        return LoadedDocument(file, config, pages, sizes, thumb)
+        return LoadedDocument(file, config, pages, sizes, thumb, embeddedEdits)
     }
 
-    fun renderPage(file: File, page: Int, dpi: Float): BufferedImage =
-        PDDocument.load(file).use { PDFRenderer(it).renderImageWithDPI(page, dpi) }
+    fun renderPage(file: File, page: Int, dpi: Float, edits: List<PdfTextEdit> = emptyList()): BufferedImage =
+        PdfEditor.renderPage(file, page, dpi, edits)
 
     /** Opens the keystore configured in the preferences (may prompt for its password). */
     fun keyStore(forceReload: Boolean = false): AOKeyStoreManager {
@@ -146,6 +152,11 @@ object Engine {
     fun defaultFontSize(): Int =
         PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2FONTSIZE)?.toIntOrNull() ?: 12
 
+    /** Signature drawing saved in the preferences by the classic Swing dialog, if still readable. */
+    fun defaultRubricImage(): String? =
+        PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_IMAGE)
+            ?.takeIf { it.isNotBlank() && File(it).let { f -> f.isFile && f.canRead() && f.length() > 0 } }
+
     /** Font used by the PDF appearance (0 Courier, 1 Helvetica, 2 Times), for an accurate preview. */
     fun previewFontFamily(): androidx.compose.ui.text.font.FontFamily =
         when (PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2FONTFAMILY)) {
@@ -159,12 +170,15 @@ object Engine {
         return File(doc.file.parentFile, name)
     }
 
+    fun defaultEditedOutput(doc: LoadedDocument): File = PdfEditor.defaultOutput(doc.file)
+
     suspend fun sign(
         doc: LoadedDocument,
         cert: CertOption,
         visible: VisibleSignature?,
         certificationLevel: Int,
         output: File,
+        edits: List<PdfTextEdit> = emptyList(),
         prompts: Prompts,
         progress: (String) -> Unit,
     ): SignResult {
@@ -185,6 +199,22 @@ object Engine {
                     PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2FONTFAMILY) ?: "0")
                 params.setProperty(PdfExtraParams.LAYER2_FONTSTYLE,
                     PreferencesManager.get(PreferencesManager.PREFERENCE_PDF_SIGN_LAYER2FONTSTYLE) ?: "0")
+                v.rubricPath?.let { path ->
+                    val image = File(path)
+                    if (image.isFile && image.canRead() && image.length() > 0) {
+                        val raw = image.readBytes()
+                        val rectW = (v.urx - v.llx).coerceAtLeast(1f)
+                        val rectH = (v.ury - v.lly).coerceAtLeast(1f)
+                        val band = PdfEditor.signatureTextBand(v.text, v.fontSize, rectW, rectH)
+                        val bytes = runCatching {
+                            PdfEditor.padRubricImage(raw, rectW / rectH, band)
+                        }.getOrDefault(raw)
+                        params.setProperty(
+                            PdfExtraParams.SIGNATURE_RUBRIC_IMAGE,
+                            java.util.Base64.getEncoder().encodeToString(bytes),
+                        )
+                    }
+                }
             }
         }
         // Same behaviour as the Swing task: system properties can carry extra parameters
@@ -195,7 +225,12 @@ object Engine {
         val digest = config.digestAlgorithm
             ?: PreferencesManager.get(PreferencesManager.PREFERENCE_GENERAL_SIGNATURE_ALGORITHM)
         val algorithm = AOSignConstants.composeSignatureAlgorithmName(digest, pke.privateKey.algorithm)
-        val data = doc.file.readBytes()
+        val data = if (doc.isPdf && (edits.isNotEmpty() || doc.embeddedEdits != null)) {
+            progress("Aplicando los textos al PDF")
+            PdfEditor.applyToBytes(doc.file, edits)
+        } else {
+            doc.file.readBytes()
+        }
 
         var signature: ByteArray? = null
         var attempts = 0

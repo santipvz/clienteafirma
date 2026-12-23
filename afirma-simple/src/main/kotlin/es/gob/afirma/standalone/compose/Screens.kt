@@ -73,6 +73,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import javax.imageio.ImageIO
 
 private val DATE = SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("es-ES"))
 private val DATE_TIME = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.forLanguageTag("es-ES"))
@@ -86,7 +87,7 @@ private fun humanSize(bytes: Long): String = when {
 /* ================================ Root ================================ */
 
 @Composable
-fun AppRoot(state: AppState, pickFile: () -> File?, pickSave: (File) -> File?, dropHover: Boolean) {
+fun AppRoot(state: AppState, pickFile: () -> File?, pickSave: (File) -> File?, pickImage: () -> File?, dropHover: Boolean) {
     Box(Modifier.fillMaxSize().background(g.canvas)) {
         Column(Modifier.fillMaxSize()) {
             TopBar(state)
@@ -100,7 +101,8 @@ fun AppRoot(state: AppState, pickFile: () -> File?, pickSave: (File) -> File?, d
                     when (step) {
                         Step.Home -> HomeScreen(state, pickFile, dropHover)
                         Step.Document -> DocumentScreen(state, pickSave)
-                        Step.Placement -> PlacementScreen(state)
+                        Step.Editor -> PdfEditorScreen(state, pickSave)
+                        Step.Placement -> PlacementScreen(state, pickImage)
                         Step.Certificate -> CertificateScreen(state)
                         Step.Signing -> SigningScreen(state)
                         Step.Done -> DoneScreen(state)
@@ -139,7 +141,8 @@ private fun TopBar(state: AppState) {
 @Composable
 private fun Stepper(state: AppState) {
     val steps = state.steps
-    val currentIndex = steps.indexOfFirst { it.first == state.step }.let { if (state.step == Step.Signing) steps.size - 1 else it }
+    val current = if (state.step == Step.Editor) Step.Document else state.step
+    val currentIndex = steps.indexOfFirst { it.first == current }.let { if (state.step == Step.Signing) steps.size - 1 else it }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         steps.forEachIndexed { i, (_, label) ->
             val done = i < currentIndex
@@ -181,6 +184,8 @@ private fun HomeScreen(state: AppState, pickFile: () -> File?, dropHover: Boolea
             Feature(Icon.Shield, "Validez legal", "Firmas avanzadas PAdES, CAdES y XAdES, reconocidas por la Administración.")
             VSpace(16.dp)
             Feature(Icon.Pen, "Firma visible en PDF", "Elige la página y dibuja el recuadro donde aparecerá tu firma.")
+            VSpace(16.dp)
+            Feature(Icon.Text, "Rellena el PDF", "Añade nombres, DNI u otros textos sobre el documento antes de firmarlo.")
             VSpace(16.dp)
             Feature(Icon.Key, "Tus certificados", "DNIe, tarjetas, certificados de Firefox o un fichero .p12.")
             VSpace(28.dp)
@@ -245,10 +250,17 @@ private fun DropZone(modifier: Modifier, hover: Boolean, onPick: () -> Unit) {
 @Composable
 private fun DocumentScreen(state: AppState, pickSave: (File) -> File?) {
     val d = state.doc ?: return
+    val preview by produceState(d.thumbnail, d.file, state.edits) {
+        value = if (d.isPdf && (state.edits.isNotEmpty() || d.embeddedEdits != null)) {
+            withContext(Dispatchers.IO) { runCatching { Engine.renderPage(d.file, 0, 60f, state.edits) }.getOrNull() } ?: d.thumbnail
+        } else {
+            d.thumbnail
+        }
+    }
     Row(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
         // Page preview
         Box(Modifier.weight(0.8f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-            val img = d.thumbnail
+            val img = preview
             if (img != null) {
                 Image(
                     img.toComposeImageBitmap(), null,
@@ -299,6 +311,33 @@ private fun DocumentScreen(state: AppState, pickSave: (File) -> File?) {
                     }
                 }
                 VSpace(16.dp)
+                Card(Modifier.fillMaxWidth(), padding = 20.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(g.surfaceAlt), contentAlignment = Alignment.Center) {
+                                Ico(Icon.Text, g.ink, 18.dp)
+                            }
+                            HSpace(12.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Rellenar con texto", style = MaterialTheme.typography.titleSmall, color = g.ink)
+                                Text(
+                                    if (state.edits.isEmpty()) "Añade nombres, DNI u otros textos sobre el PDF antes de firmarlo."
+                                    else "${state.edits.size} texto${if (state.edits.size == 1) "" else "s"} añadido${if (state.edits.size == 1) "" else "s"} al PDF.",
+                                    style = MaterialTheme.typography.bodySmall, color = g.inkMuted,
+                                )
+                            }
+                            if (state.edits.isNotEmpty()) {
+                                Btn("Quitar", { state.clearEdits() }, BtnKind.Ghost)
+                                HSpace(8.dp)
+                            }
+                            Btn(if (state.edits.isEmpty()) "Editar PDF" else "Editar", { state.openEditor() }, BtnKind.Secondary, icon = Icon.Pen)
+                        }
+                        if (d.alreadySigned && state.edits.isNotEmpty()) {
+                            Badge("Los textos añadidos invalidan las firmas existentes", g.warning, g.warningBg, Icon.Alert)
+                        }
+                    }
+                }
+                VSpace(16.dp)
             }
             Card(Modifier.fillMaxWidth(), padding = 20.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -338,7 +377,7 @@ private fun previewText(template: String): String {
 }
 
 @Composable
-private fun PlacementScreen(state: AppState) {
+private fun PlacementScreen(state: AppState, pickImage: () -> File?) {
     val d = state.doc ?: return
     val prev = state.visible
     var page by remember { mutableStateOf(prev?.page ?: (d.pageCount - 1).coerceAtLeast(0)) }
@@ -354,9 +393,15 @@ private fun PlacementScreen(state: AppState) {
     var text by remember { mutableStateOf(prev?.text ?: Engine.defaultSignatureText()) }
     var fontSize by remember { mutableStateOf(prev?.fontSize ?: Engine.defaultFontSize()) }
     var color by remember { mutableStateOf(prev?.fontColor ?: "black") }
+    var rubricPath by remember { mutableStateOf(prev?.rubricPath ?: Engine.defaultRubricImage()) }
+    val rubricImage by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, rubricPath) {
+        value = withContext(Dispatchers.IO) {
+            rubricPath?.let { p -> runCatching { ImageIO.read(File(p))?.toComposeImageBitmap() }.getOrNull() }
+        }
+    }
 
-    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, page) {
-        value = withContext(Dispatchers.IO) { runCatching { Engine.renderPage(d.file, page, 110f).toComposeImageBitmap() }.getOrNull() }
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, page, state.edits) {
+        value = withContext(Dispatchers.IO) { runCatching { Engine.renderPage(d.file, page, 110f, state.edits).toComposeImageBitmap() }.getOrNull() }
     }
     val (pw, ph) = d.pageSizes.getOrElse(page) { 595f to 842f }
     val rectWpt = (rect[2] - rect[0]) * pw
@@ -404,13 +449,36 @@ private fun PlacementScreen(state: AppState) {
                                 .background(Color(0x14000000)).border(1.5.dp, if (tooSmall) g.error else Color(0xFF1C1C1B))
                                 .padding(3.dp)
                         ) {
-                            val scale = boxW / pw // dp per PDF point
-                            val fontPx = with(density) { (fontSize * scale).dp.toSp() }
-                            Text(
-                                previewText(text), color = pdfColor(color),
-                                style = TextStyle(fontSize = fontPx, lineHeight = fontPx * 1.15f, fontFamily = Engine.previewFontFamily()),
-                                overflow = TextOverflow.Clip,
-                            )
+                            val img = rubricImage
+                            val band = PdfEditor.signatureTextBand(text, fontSize, rectWpt, rectHpt)
+                            if (img != null) {
+                                if (band <= 0f) {
+                                    Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                } else {
+                                    Column(Modifier.fillMaxSize()) {
+                                        Box(Modifier.fillMaxWidth().weight(band), contentAlignment = Alignment.TopStart) {
+                                            val scale = boxW / pw // dp per PDF point
+                                            val fontPx = with(density) { (fontSize * scale).dp.toSp() }
+                                            Text(
+                                                previewText(text), color = pdfColor(color),
+                                                style = TextStyle(fontSize = fontPx, lineHeight = fontPx * 1.15f, fontFamily = Engine.previewFontFamily()),
+                                                overflow = TextOverflow.Clip,
+                                            )
+                                        }
+                                        Box(Modifier.fillMaxWidth().weight(1f - band), contentAlignment = Alignment.Center) {
+                                            Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                        }
+                                    }
+                                }
+                            } else {
+                                val scale = boxW / pw // dp per PDF point
+                                val fontPx = with(density) { (fontSize * scale).dp.toSp() }
+                                Text(
+                                    previewText(text), color = pdfColor(color),
+                                    style = TextStyle(fontSize = fontPx, lineHeight = fontPx * 1.15f, fontFamily = Engine.previewFontFamily()),
+                                    overflow = TextOverflow.Clip,
+                                )
+                            }
                         }
                     }
                 }
@@ -453,6 +521,31 @@ private fun PlacementScreen(state: AppState) {
             Text("Color", style = MaterialTheme.typography.labelMedium, color = g.inkMuted)
             VSpace(8.dp)
             Segmented(listOf("black" to "Negro", "darkGray" to "Gris oscuro", "gray" to "Gris", "blue" to "Azul"), color) { color = it }
+            VSpace(18.dp)
+            Text("Firma dibujada", style = MaterialTheme.typography.labelMedium, color = g.inkMuted)
+            VSpace(6.dp)
+            val rp = rubricPath
+            if (rp != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(File(rp).name, style = MaterialTheme.typography.bodySmall, color = g.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Btn("Quitar", { rubricPath = null }, BtnKind.Ghost)
+                }
+                Text("La firma dibujada se coloca debajo del texto para no taparlo.", style = MaterialTheme.typography.bodySmall, color = g.inkFaint, modifier = Modifier.padding(top = 4.dp))
+            } else {
+                Text("Opcional: PNG o JPG con tu firma manuscrita. Se colocará debajo del texto.", style = MaterialTheme.typography.bodySmall, color = g.inkMuted)
+            }
+            VSpace(8.dp)
+            Btn(if (rp == null) "Elegir imagen…" else "Cambiar imagen…", {
+                val f = pickImage()
+                if (f != null) {
+                    val ok = runCatching { ImageIO.read(f) != null }.getOrDefault(false)
+                    if (ok) {
+                        rubricPath = f.absolutePath
+                    } else {
+                        state.error = "La imagen no es válida" to "Selecciona un fichero de imagen (PNG, JPG, GIF o BMP)."
+                    }
+                }
+            }, BtnKind.Secondary, icon = Icon.Upload)
             VSpace(22.dp)
             Card(Modifier.fillMaxWidth(), padding = 14.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -470,7 +563,7 @@ private fun PlacementScreen(state: AppState) {
                 Box(Modifier.weight(1f))
                 Btn("Continuar", {
                     state.confirmPlacement(
-                        VisibleSignature(page, rect[0] * pw, (1 - rect[3]) * ph, rect[2] * pw, (1 - rect[1]) * ph, text, fontSize, color)
+                        VisibleSignature(page, rect[0] * pw, (1 - rect[3]) * ph, rect[2] * pw, (1 - rect[1]) * ph, text, fontSize, color, rubricPath)
                     )
                 }, enabled = !tooSmall, trailing = Icon.Chevron)
             }
@@ -478,7 +571,7 @@ private fun PlacementScreen(state: AppState) {
     }
 }
 
-private fun pdfColor(name: String) = when (name) {
+internal fun pdfColor(name: String) = when (name) {
     "darkGray" -> Color(0xFF404040)
     "gray" -> Color(0xFF808080)
     "blue" -> Color(0xFF1F3F9F)

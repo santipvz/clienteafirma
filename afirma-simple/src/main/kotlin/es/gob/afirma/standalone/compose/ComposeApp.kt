@@ -95,6 +95,16 @@ fun launch(preloadedKeyStore: AOKeyStoreManager?, initialFile: File?) {
                         fd.isVisible = true
                         fd.file?.let { File(fd.directory, it) }
                     },
+                    pickImage = {
+                        val fd = FileDialog(window, "Selecciona la imagen de tu firma", FileDialog.LOAD)
+                        fd.setFilenameFilter { _, name ->
+                            val n = name.lowercase()
+                            n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") ||
+                                n.endsWith(".gif") || n.endsWith(".bmp")
+                        }
+                        fd.isVisible = true
+                        fd.file?.let { File(fd.directory, it) }
+                    },
                     dropHover = dropHover,
                 )
             }
